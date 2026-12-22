@@ -28,6 +28,7 @@ struct CRTParams {
     double flickerSpeed = 12.0;  // Hz
     bool   warp         = true;  // görüntüyü gerçekten bük (imleç de bükülerek çizilir)
     bool   fps30        = false; // 30 FPS modu
+    bool   capturable   = true;  // ana ekranda filtre ekran paylaşımında/görüntüsünde görünsün
     bool   stream       = false; // yayın penceresi (Discord/OBS)
 };
 
@@ -121,6 +122,7 @@ inline void SaveParams(const CRTParams& p) {
     swprintf(buf, 64, L"%d", p.tint);       WritePrivateProfileStringW(L"crt", L"tint", buf, f.c_str());
     swprintf(buf, 64, L"%d", p.warp ? 1:0); WritePrivateProfileStringW(L"crt", L"warp", buf, f.c_str());
     swprintf(buf, 64, L"%d", p.fps30 ? 1:0);WritePrivateProfileStringW(L"crt", L"fps30", buf, f.c_str());
+    swprintf(buf, 64, L"%d", p.capturable ? 1:0);WritePrivateProfileStringW(L"crt", L"capturable", buf, f.c_str());
     swprintf(buf, 64, L"%d", p.stream ? 1:0);WritePrivateProfileStringW(L"crt", L"stream", buf, f.c_str());
 }
 
@@ -134,6 +136,7 @@ inline CRTParams LoadParams() {
     p.tint  = GetPrivateProfileIntW(L"crt", L"tint", p.tint, f.c_str());
     p.warp  = GetPrivateProfileIntW(L"crt", L"warp", p.warp ? 1 : 0, f.c_str()) != 0;
     p.fps30 = GetPrivateProfileIntW(L"crt", L"fps30", p.fps30 ? 1 : 0, f.c_str()) != 0;
+    p.capturable = GetPrivateProfileIntW(L"crt", L"capturable", p.capturable ? 1 : 0, f.c_str()) != 0;
     p.stream = GetPrivateProfileIntW(L"crt", L"stream", p.stream ? 1 : 0, f.c_str()) != 0;
     return p;
 }

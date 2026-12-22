@@ -69,7 +69,8 @@ try {
             $s.WorkingDirectory = $dir
             $s.Save()
         }
-        Write-Host 'Kuruldu. Masaüstündeki "CRT TV Filter" kısayolundan aç.'
+        Start-Process explorer.exe "`"$($links[1])`""   # yönetici olmadan başlat
+        Write-Host 'Kuruldu ve açıldı. Sonra masaüstündeki "CRT TV Filter" kısayolundan açabilirsin.'
     }
 } catch {
     Write-Host "HATA: $_" -ForegroundColor Red

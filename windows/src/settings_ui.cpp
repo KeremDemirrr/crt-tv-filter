@@ -239,13 +239,13 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (sel > 0) {
                 CRTParams cur = GetParams();
                 CRTParams p = PresetParams((Preset)(sel - 1));
-                p.renderScale = cur.renderScale; p.fps30 = cur.fps30; p.stream = cur.stream;
+                p.renderScale = cur.renderScale; p.fps30 = cur.fps30; p.stream = cur.stream; p.capturable = cur.capturable;
                 SetParams(p); Sync();
                 SendDlgItemMessageW(h, ID_PRESET, CB_SETCURSEL, 0, 0);
             }
         } else if (id == ID_RESET_ALL) {
             CRTParams cur = GetParams();
-            CRTParams p = BaseParams(); p.renderScale = cur.renderScale; p.fps30 = cur.fps30; p.stream = cur.stream;
+            CRTParams p = BaseParams(); p.renderScale = cur.renderScale; p.fps30 = cur.fps30; p.stream = cur.stream; p.capturable = cur.capturable; p.stream = cur.stream;
             SetParams(p); Sync();
         } else if (id == ID_Q_FAST || id == ID_Q_FULL) {
             Change([](CRTParams& p, LPARAM a) { p.renderScale = a ? 2.0 : 1.0; }, id == ID_Q_FULL);

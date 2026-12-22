@@ -1,21 +1,20 @@
 ﻿CRT TV Filter - Windows 10 (2004+) / 11
 
-NORMAL KULLANIM
-  CRT-TV-Filter.exe dosyasına çift tıkla. Simge saatin yanına gelir.
-  SmartScreen uyarırsa: "Ek bilgi" -> "Yine de çalıştır".
-  Aç/kapat: Ctrl+Alt+Shift+C
+KURULUM (önerilen)
+  Zip'i bir klasöre çıkar ve KUR.cmd dosyasına çift tıkla.
+  Böylece filtre Başlat menüsü, arama ve Alt+Tab'ın da üstünde çalışır.
+  Yönetici izni ister; bilgisayarına yerel bir sertifika ekler (ayrıntı dosyalar\kur.ps1 içinde).
+  Geri almak için KALDIR.cmd.
 
-DİSCORD / OBS YAYINI
-  1. Simgeye tıkla -> "Yayın Penceresi (Discord / OBS)"
-  2. Discord'da Ekran Paylaş -> Uygulamalar -> "CRT TV Filter - Yayın"
-  "Tüm ekran" paylaşırsan filtre GÖRÜNMEZ; mutlaka yayın penceresini seç.
-  Not: pencere paylaşımında Discord oyun sesini aktarmaz.
+KURMADAN DENEMEK
+  CRT-TV-Filter.exe'ye çift tıkla. (Başlat menüsü filtresiz görünür.)
 
-BAŞLAT MENÜSÜ, ARAMA VE ALT+TAB DA FİLTRELENSİN (isteğe bağlı)
-  "tam-kapsama" klasöründeki kur.cmd dosyasını çalıştır (yönetici izni ister).
-  Bu, bilgisayarına yerel bir sertifika ekler (ayrıntı kur.ps1 içinde yazıyor).
-  Geri almak için kaldir.cmd.
-  Bunu yapmazsan bu menüler filtresiz görünür.
+Aç/kapat: Ctrl+Alt+Shift+C   ·   Menü: saatin yanındaki simge
+
+DISCORD
+  Normal "tüm ekran" paylaşımı yap; filtre ana ekranda görünür.
+  Görünmesini istemezsen simge menüsünden "Ekran paylaşımında görünsün" işaretini kaldır.
+  Görüntüde sorun olursa (iç içe görüntü, renk bozukluğu) Ctrl+Alt+Shift+C ile kapat.
 
 SORUN OLURSA
   %LOCALAPPDATA%\CRT\CRT.log dosyasını gönder.

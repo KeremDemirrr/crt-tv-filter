@@ -21,7 +21,7 @@ using Microsoft::WRL::ComPtr;
 
 #define WM_TRAY (WM_APP + 1)
 enum {
-    ID_TOGGLE = 100, ID_SETTINGS, ID_QUIT, ID_STREAM, ID_PRESET_BASE = 200,
+    ID_TOGGLE = 100, ID_SETTINGS, ID_QUIT, ID_STREAM, ID_CAPTURABLE, ID_PRESET_BASE = 200,
     TIMER_WATCH = 1, TIMER_REBUILD = 2, HOTKEY_TOGGLE = 1
 };
 
@@ -32,6 +32,7 @@ static std::vector<std::unique_ptr<Overlay>> g_overlays;
 static bool g_enabled = false;
 static double g_builtScale = 0;
 static bool g_builtStream = false;
+static bool g_builtCapturable = true;
 static bool g_uiAccess = false;        // "tam kapsama" kurulumu: Başlat menüsünün de üstündeyiz
 static bool g_shellOnTop = false;      // Başlat/Arama/Alt+Tab açık ve bizim üstümüzde
 static int g_rebuildTries = 0;
@@ -172,6 +173,7 @@ static bool StartOverlays(std::wstring& error) {
     if (g_overlays.empty()) { error = L"Ekran bulunamadı"; return false; }
     g_builtScale = GetParams().renderScale;
     g_builtStream = GetParams().stream;
+    g_builtCapturable = GetParams().capturable;
     return true;
 }
 
@@ -229,6 +231,7 @@ static void ShowTrayMenu() {
     HMENU menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING | (g_enabled ? MF_CHECKED : 0), ID_TOGGLE, L"CRT Filtresi\tCtrl+Alt+Shift+C");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING | (GetParams().capturable ? MF_CHECKED : 0), ID_CAPTURABLE, L"Ekran paylaşımında görünsün");
     AppendMenuW(menu, MF_STRING | (GetParams().stream ? MF_CHECKED : 0), ID_STREAM, L"Yayın Penceresi (Discord / OBS)");
     HMENU presets = CreatePopupMenu();
     for (int i = 0; i < (int)Preset::Count; i++)
@@ -264,12 +267,14 @@ static LRESULT CALLBACK MsgWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (id == ID_SETTINGS) ShowSettingsWindow(g_inst);
         else if (id == ID_QUIT) Quit();
         else if (id == ID_STREAM) ToggleStream();
+        else if (id == ID_CAPTURABLE) { CRTParams p = GetParams(); p.capturable = !p.capturable; SetParams(p); }
         else if (id >= ID_PRESET_BASE && id < ID_PRESET_BASE + (int)Preset::Count) {
             CRTParams cur = GetParams();
             CRTParams p = PresetParams((Preset)(id - ID_PRESET_BASE));
             p.renderScale = cur.renderScale;   // kalite ve FPS hazır ayardan değil kullanıcıdan gelir
             p.fps30 = cur.fps30;
             p.stream = cur.stream;
+            p.capturable = cur.capturable;
             SetParams(p);
             RefreshSettingsWindow();
             if (!g_enabled) SetEnabled(true);
@@ -281,7 +286,7 @@ static LRESULT CALLBACK MsgWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_CRT_PARAMS:   // ayar değişti
         UpdateCursorHiding();
-        if (g_enabled && (GetParams().renderScale != g_builtScale || GetParams().stream != g_builtStream)) {
+        if (g_enabled && (GetParams().renderScale != g_builtScale || GetParams().stream != g_builtStream || GetParams().capturable != g_builtCapturable)) {
             KillTimer(h, TIMER_REBUILD);
             SetTimer(h, TIMER_REBUILD, 300, nullptr);
         }

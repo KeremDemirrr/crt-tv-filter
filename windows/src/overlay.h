@@ -11,6 +11,9 @@
 #include <string>
 #include "params.h"
 #include "shader.h"
+#include "magcapture.h"
+#include <vector>
+#include <memory>
 
 using Microsoft::WRL::ComPtr;
 
@@ -42,6 +45,9 @@ private:
     void ShowContent(bool show);
     bool UpdateCursorTexture();
     void RenderFrame(bool newFrame);
+    void MagLoop();               // büyüteç yakalaması; dönerse DXGI yoluna geçilir
+    bool UploadFrame(int w, int h);
+    bool PresentFrame(bool fps30);
 
     ComPtr<IDXGIAdapter1> adapter_;
     ComPtr<IDXGIOutput1> output_;
@@ -87,5 +93,7 @@ private:
     ComPtr<IDXGISwapChain1> streamSwap_;
     float rotation_ = 1.0f;
     bool contentShown_ = false;
+    bool magMode_ = false;
+    std::vector<uint32_t> magPixels_;
     std::atomic<bool> healthy_{true};
 };

@@ -37,7 +37,9 @@ bool Overlay::Start(HINSTANCE inst, HWND notify, bool stream, std::wstring& erro
     SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
 
     // Kendi penceremiz yakalamaya girmesin (yoksa filtre kendi çıktısını tekrar işler)
-    if (!SetWindowDisplayAffinity(hwnd_, WDA_EXCLUDEFROMCAPTURE)) {
+    MONITORINFO mi = { sizeof(mi) };
+    magMode_ = GetParams().capturable && GetMonitorInfoW(monitor_, &mi) && (mi.dwFlags & MONITORINFOF_PRIMARY);
+    if (!magMode_ && !SetWindowDisplayAffinity(hwnd_, WDA_EXCLUDEFROMCAPTURE)) {
         error = L"Bu Windows sürümü pencereyi ekran yakalamadan hariç tutmayı desteklemiyor.\n"
                 L"Windows 10 sürüm 2004 (Mayıs 2020) veya daha yenisi gerekli.";
         DestroyWindow(hwnd_); hwnd_ = nullptr;
@@ -239,6 +241,93 @@ bool Overlay::UpdateCursorTexture() {
 }
 
 // ---------------------------------------------------------------------------------------------
+bool Overlay::PresentFrame(bool fps30) {
+    RenderFrame(true);
+    if (streamSwap_) {
+        ComPtr<ID3D11Texture2D> from, to;
+        swap_->GetBuffer(0, IID_PPV_ARGS(&from));
+        streamSwap_->GetBuffer(0, IID_PPV_ARGS(&to));
+        if (from && to) ctx_->CopyResource(to.Get(), from.Get());
+        streamSwap_->Present(0, 0);
+    }
+    HRESULT pr = swap_->Present(1, 0);
+    if (pr == DXGI_ERROR_DEVICE_REMOVED || pr == DXGI_ERROR_DEVICE_RESET) {
+        Log(L"ekran kartı sıfırlandı hr=0x%08X", (unsigned)pr);
+        PostMessageW(notify_, WM_CRT_REBUILD, 0, 0);
+        return false;
+    }
+    ShowContent(true);
+    healthy_ = true;
+    return true;
+}
+
+bool Overlay::UploadFrame(int w, int h) {
+    if (frame_) {
+        D3D11_TEXTURE2D_DESC cur;
+        frame_->GetDesc(&cur);
+        if ((int)cur.Width != w || (int)cur.Height != h) { frame_.Reset(); frameSRV_.Reset(); }
+    }
+    if (!frame_) {
+        D3D11_TEXTURE2D_DESC td = {};
+        td.Width = w; td.Height = h; td.MipLevels = td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_B8G8R8A8_UNORM; td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(dev_->CreateTexture2D(&td, nullptr, &frame_))) return false;
+        dev_->CreateShaderResourceView(frame_.Get(), nullptr, &frameSRV_);
+    }
+    ctx_->UpdateSubresource(frame_.Get(), 0, nullptr, magPixels_.data(), w * 4, 0);
+    return true;
+}
+
+void Overlay::MagLoop() {
+    auto mag = std::make_unique<MagCapture>();
+    bool ready = mag->Init(hwnd_, bounds_);
+    bool calibrated = false, swapRB = false, flipY = false;
+    double lostSince = 0, fpsStart = NowSeconds();
+    int frames = 0, w = 0, h = 0;
+    rotation_ = 1.0f;   // büyüteç görüntüsü ekranda göründüğü yönde gelir
+
+    while (ready && running_) {
+        CRTParams p = GetParams();
+        double now = NowSeconds();
+        double minGap = (p.fps30 ? 1.0 / 30 : 1.0 / 60) - 0.0025;
+        if (now - lastRender_ < minGap) { Sleep(1); continue; }
+        lastRender_ = now;
+
+        bool got = mag->Grab(magPixels_, w, h);
+        if (got && !calibrated) {
+            // Filtre henüz görünmüyor: referans görüntü temiz
+            got = calibrated = CalibrateMagFrame(magPixels_, w, h, bounds_, swapRB, flipY);
+        }
+        if (!got) {
+            if (lostSince == 0) lostSince = now;
+            if (now - lostSince > 1.5) {
+                if (!calibrated) break;          // hiç çalışmadı: DXGI'ye dön
+                ShowContent(false);              // UAC / kilit ekranı: donmuş kare kalmasın
+                healthy_ = false;
+            }
+            Sleep(20);
+            continue;
+        }
+        lostSince = 0;
+        FixMagFrame(magPixels_, w, h, swapRB, flipY);
+        if (!UploadFrame(w, h) || !PresentFrame(p.fps30)) return;
+        if (++frames, now - fpsStart >= 10) {
+            Log(L"fps=%.1f (büyüteç)", frames / (now - fpsStart));
+            frames = 0; fpsStart = now;
+        }
+    }
+    if (running_) {
+        Log(L"büyüteç yakalaması çalışmadı; DXGI kullanılacak (ekran paylaşımında görünmez)");
+        ShowContent(false);
+        SetWindowDisplayAffinity(hwnd_, WDA_EXCLUDEFROMCAPTURE);
+        frame_.Reset(); frameSRV_.Reset();
+        DXGI_OUTPUT_DESC od;
+        if (SUCCEEDED(output_->GetDesc(&od))) rotation_ = (float)od.Rotation;
+        magMode_ = false;
+    }
+}
+
 void Overlay::RenderThread() {
     std::wstring err;
     if (!InitDevice(err) || !InitSwapChain(err) || !InitPipeline(err)) {
@@ -253,6 +342,11 @@ void Overlay::RenderThread() {
     int frames = 0;
     double fpsStart = NowSeconds();
     bool dirty = false;
+
+    if (magMode_) {
+        MagLoop();
+        if (magMode_) return;   // durduruldu veya yeniden kurulacak
+    }
 
     while (running_) {
         if (!dupl_) {
@@ -330,22 +424,7 @@ void Overlay::RenderThread() {
         lastRender_ = now;
         dirty = false;
 
-        RenderFrame(true);
-        if (streamSwap_) {
-            ComPtr<ID3D11Texture2D> from, to;
-            swap_->GetBuffer(0, IID_PPV_ARGS(&from));
-            streamSwap_->GetBuffer(0, IID_PPV_ARGS(&to));
-            if (from && to) ctx_->CopyResource(to.Get(), from.Get());
-            streamSwap_->Present(0, 0);
-        }
-        HRESULT pr = swap_->Present(1, 0);
-        if (pr == DXGI_ERROR_DEVICE_REMOVED || pr == DXGI_ERROR_DEVICE_RESET) {
-            Log(L"ekran kartı sıfırlandı hr=0x%08X", (unsigned)pr);
-            PostMessageW(notify_, WM_CRT_REBUILD, 0, 0);
-            return;
-        }
-        ShowContent(true);
-        healthy_ = true;
+        if (!PresentFrame(p.fps30)) return;
 
         if (++frames, now - fpsStart >= 10) {
             Log(L"fps=%.1f", frames / (now - fpsStart));

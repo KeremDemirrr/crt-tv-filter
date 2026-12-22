@@ -10,7 +10,7 @@ Ekranının tamamını eski bir tüplü (CRT) televizyon gibi gösteren bir filt
 | Sistem | Dosya | Kullanım |
 |---|---|---|
 | macOS 14+ (Apple Silicon) | `CRT-TV-Filter-macOS.zip` | Zip'i aç ve `CRT.app`'i Uygulamalar klasörüne sürükle. İlk açılışta sağ tık → **Aç**. Ekran Kaydı iznini ver. |
-| Windows 10 (2004+) / 11 | `CRT-TV-Filter-Windows.zip` | Zip'i çıkar, `CRT-TV-Filter.exe`'ye çift tıkla. SmartScreen uyarısında **Ek bilgi → Yine de çalıştır**'ı seç. |
+| Windows 10 (2004+) / 11 | `CRT-TV-Filter-Windows.zip` | Zip'i çıkar, `KUR.cmd`'yi çalıştır. SmartScreen uyarısında **Ek bilgi → Yine de çalıştır**'ı seç. |
 
 ## Özellikler
 - **Kavis:** ekran tüp gibi bükülür, köşeler yuvarlanır, kenarlar kararır (vinyet).
@@ -23,16 +23,16 @@ Ekranının tamamını eski bir tüplü (CRT) televizyon gibi gösteren bir filt
 - **Performans:** isteğe bağlı 30 FPS modu güç tüketimini ve ısıyı azaltır.
 - **Kısayol:** aç/kapat için macOS'ta **⌃⌥⌘C**, Windows'ta **Ctrl+Alt+Shift+C**.
 
-## Windows: Discord / OBS yayını ve Başlat menüsü
-- **Yayın:** simge menüsünden **Yayın Penceresi**'ni aç ve Discord'da "Uygulamalar" altından **CRT TV Filter - Yayın**'ı seç. "Tüm ekran" paylaşımında filtre görünmez. Pencere paylaşımında oyun sesi aktarılmaz.
-- **Başlat menüsü, arama, Alt+Tab:** bunların da filtrelenmesi için zip içindeki `tam-kapsama/kur.cmd` dosyasını çalıştır. Yönetici izni ister ve bilgisayarına yerel bir sertifika ekler; ayrıntı `kur.ps1` içinde.
+## Windows: ekran paylaşımı ve Başlat menüsü
+- **Kurulum:** Başlat menüsü, arama ve Alt+Tab'ın da filtrelenmesi için zip içindeki `KUR.cmd` dosyasını çalıştır. Yönetici izni ister ve bilgisayarına yerel bir sertifika ekler; ayrıntı `dosyalar/kur.ps1` içinde.
+- **Discord / OBS:** ana ekranda filtre "tüm ekran" paylaşımında görünür. Simge menüsünden kapatılabilir. İkinci monitörlerde paylaşımda görünmez.
 
 ## Nasıl çalışıyor
 
 | | Yakalama | Çizim | Kaplama |
 |---|---|---|---|
 | macOS | ScreenCaptureKit | Metal | Tıklamaları geçiren, en üstte duran pencere (özel Space ile masaüstü geçişlerinde de görünür) |
-| Windows | DXGI Desktop Duplication | Direct3D 11 / HLSL | `WDA_EXCLUDEFROMCAPTURE` ile kendini yakalamayan, tıklamaları geçiren pencere |
+| Windows | Büyüteç API'si (ana ekran), DXGI (diğerleri) | Direct3D 11 / HLSL | Tıklamaları geçiren, en üstte duran pencere |
 
 Shader'ın iki sürümü (Metal ve HLSL) birbirinin aynısıdır.
 
@@ -48,7 +48,7 @@ Ayrıntılar her klasörün kendi README dosyasında.
 - **Windows HDR:** HDR açıkken renkler soluk ya da fazla parlak görünebilir.
 - **Test durumu:**
   - macOS: günlük kullanımda.
-  - Windows: 1.1.0'daki düzeltmeler henüz gerçek bir donanımda test edilmedi.
+  - Windows: son sürümdeki değişiklikler henüz gerçek bir donanımda test edilmedi.
 
 Hata bildirimleri ve katkılar memnuniyetle karşılanır.
 
