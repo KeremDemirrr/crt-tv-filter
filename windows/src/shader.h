@@ -11,7 +11,7 @@ struct Uniforms {
     float cornerRadius = 0, mono = 0, tintR = 1, tintG = 1;
     float tintB = 1, jitter = 0, flickerSpeed = 12, warp = 0;
     float curOn = 0, curX = 0, curY = 0, curW = 0;
-    float curH = 0, srcW = 1, srcH = 1, pad0 = 0;   // srcW/H: yakalanan görüntünün ekrandaki payı (1 = tamamı)
+    float curH = 0, srcW = 1, srcH = 1, rotation = 1;   // srcW/H: yakalanan görüntünün ekrandaki payı (1 = tamamı)
 };
 static_assert(sizeof(Uniforms) % 16 == 0, "Uniforms 16 byte hizalı olmalı");
 
@@ -24,7 +24,7 @@ cbuffer U : register(b0) {
     float cornerRadius, mono, tintR, tintG;
     float tintB, jitter, flickerSpeed, warp;
     float curOn, curX, curY, curW;
-    float curH, srcW, srcH, pad0;
+    float curH, srcW, srcH, rotation;
 };
 
 Texture2D tex : register(t0);
@@ -42,7 +42,14 @@ float h21(float2 p) {
     return frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453);
 }
 
-float3 S(float2 uv) { return tex.Sample(smp, uv * float2(srcW, srcH)).rgb; }
+// Dikey/ters monitörlerde yakalanan görüntü döndürülmemiş gelir (DXGI_MODE_ROTATION: 2=90, 3=180, 4=270)
+float3 S(float2 uv) {
+    float2 r = uv;
+    if (rotation > 3.5)      r = float2(1.0 - uv.y, uv.x);
+    else if (rotation > 2.5) r = 1.0 - uv;
+    else if (rotation > 1.5) r = float2(uv.y, 1.0 - uv.x);
+    return tex.Sample(smp, r * float2(srcW, srcH)).rgb;
+}
 
 float4 fmain(VOut i) : SV_Target {
     float2 res = float2(resX, resY);

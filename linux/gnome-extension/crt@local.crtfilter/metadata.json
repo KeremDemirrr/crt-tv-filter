@@ -1,8 +1,0 @@
-{
-  "uuid": "crt@local.crtfilter",
-  "name": "CRT Filtresi",
-  "description": "Ekranı eski bir CRT televizyon gibi gösterir (kavis, tarama çizgileri, titreme...). Ayarlar CRT uygulamasından yapılır.",
-  "shell-version": ["45", "46", "47", "48", "49"],
-  "settings-schema": "org.gnome.shell.extensions.crt",
-  "version": 1
-}

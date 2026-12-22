@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=CRT Filtresi
-Comment=Ekranı eski bir CRT televizyon gibi gösterir
-Exec=crt
-Icon=crt-filter
-Terminal=false
-Categories=Utility;
-Keywords=crt;retro;filter;filtre;

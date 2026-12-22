@@ -4,6 +4,5 @@ dist/
 *.o
 *.res
 *.res.o
-linux/build/
 windows/build/
 macos/build/

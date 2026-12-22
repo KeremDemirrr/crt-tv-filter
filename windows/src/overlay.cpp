@@ -12,16 +12,20 @@
 #endif
 
 const wchar_t* Overlay::kClassName = L"CRTOverlayWindow";
+const wchar_t* Overlay::kStreamClassName = L"CRTStreamWindow";
 
 Overlay::Overlay(ComPtr<IDXGIAdapter1> adapter, ComPtr<IDXGIOutput1> output, HMONITOR monitor, RECT bounds)
     : adapter_(adapter), output_(output), monitor_(monitor), bounds_(bounds) {
     width_ = bounds.right - bounds.left;
     height_ = bounds.bottom - bounds.top;
+    DXGI_OUTPUT_DESC od;
+    if (SUCCEEDED(output->GetDesc(&od))) rotation_ = (float)od.Rotation;
 }
 
 Overlay::~Overlay() { Stop(); }
 
-bool Overlay::Start(HINSTANCE inst, std::wstring& error) {
+bool Overlay::Start(HINSTANCE inst, HWND notify, bool stream, std::wstring& error) {
+    notify_ = notify;
     // Tıklamaları geçiren (LAYERED+TRANSPARENT), her zaman üstte, görev çubuğunda/Alt+Tab'da görünmeyen
     // (TOOLWINDOW, tüm sanal masaüstlerinde görünür), odak almayan pencere. İçeriği DirectComposition'dan gelir.
     DWORD ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT |
@@ -54,6 +58,8 @@ bool Overlay::Start(HINSTANCE inst, std::wstring& error) {
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     KeepOnTop();
 
+    if (stream && !InitStreamWindow(inst)) Log(L"yayın penceresi oluşturulamadı");
+
     startTime_ = NowSeconds();
     running_ = true;
     thread_ = std::thread([this] { RenderThread(); });
@@ -64,7 +70,30 @@ bool Overlay::Start(HINSTANCE inst, std::wstring& error) {
 void Overlay::Stop() {
     running_ = false;
     if (thread_.joinable()) thread_.join();
+    streamSwap_.Reset();
+    if (streamWnd_) { DestroyWindow(streamWnd_); streamWnd_ = nullptr; }
     if (hwnd_) { DestroyWindow(hwnd_); hwnd_ = nullptr; }
+}
+
+// Kaplama ekran yakalamadan hariç olduğu için Discord/OBS onu göremez. Yayın için filtrelenmiş
+// görüntünün kopyasını ayrı, normal bir pencereye de çiziyoruz. Pencere ekranların DIŞINDA durur:
+// böylece kendi yakalamamıza girmez (geri besleme olmaz) ama "pencere paylaş" listesinde görünür.
+bool Overlay::InitStreamWindow(HINSTANCE inst) {
+    int x = GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) + 200;
+    int y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    streamWnd_ = CreateWindowExW(WS_EX_APPWINDOW, kStreamClassName, L"CRT TV Filter - Yayın", WS_POPUP,
+                                 x, y, renderW_, renderH_, nullptr, nullptr, inst, nullptr);
+    if (!streamWnd_) return false;
+    ShowWindow(streamWnd_, SW_SHOWNOACTIVATE);
+    return true;
+}
+
+// Yakalama koptuğunda (tam ekran oyun vb.) donmuş son kare ekranı kaplamasın
+void Overlay::ShowContent(bool show) {
+    if (show == contentShown_ || !dcompTarget_) return;
+    contentShown_ = show;
+    dcompTarget_->SetRoot(show ? dcompVisual_.Get() : nullptr);
+    dcomp_->Commit();
 }
 
 void Overlay::KeepOnTop() {
@@ -117,8 +146,17 @@ bool Overlay::InitSwapChain(std::wstring& error) {
         st->SetScaleY((float)height_ / renderH_);
         dcompVisual_->SetTransform(st.Get());
     }
-    dcompTarget_->SetRoot(dcompVisual_.Get());
     dcomp_->Commit();
+
+    if (streamWnd_) {
+        DXGI_SWAP_CHAIN_DESC1 sd = d;
+        sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        sd.Scaling = DXGI_SCALING_STRETCH;
+        if (FAILED(factory->CreateSwapChainForHwnd(dev_.Get(), streamWnd_, &sd, nullptr, nullptr, &streamSwap_)))
+            Log(L"yayın swap chain oluşturulamadı");
+        else
+            factory->MakeWindowAssociation(streamWnd_, DXGI_MWA_NO_ALT_ENTER);
+    }
 
     ComPtr<ID3D11Texture2D> back;
     swap_->GetBuffer(0, IID_PPV_ARGS(&back));
@@ -205,54 +243,64 @@ void Overlay::RenderThread() {
     std::wstring err;
     if (!InitDevice(err) || !InitSwapChain(err) || !InitPipeline(err)) {
         Log(L"overlay başlatılamadı: %s", err.c_str());
-        threadError_ = err;
+        PostMessageW(notify_, WM_CRT_FAILED, 0, (LPARAM)new std::wstring(err));
         return;
     }
     // Çizim thread'ine yüksek öncelik: geçişlerde ve yük altında takılmasın
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
 
-    double lastDuplTry = 0;
+    double lastDuplTry = 0, lostSince = 0;
     int frames = 0;
     double fpsStart = NowSeconds();
+    bool dirty = false;
 
     while (running_) {
         if (!dupl_) {
             double now = NowSeconds();
+            if (lostSince == 0) lostSince = now;
             if (now - lastDuplTry > 0.5) { lastDuplTry = now; InitDuplication(); }
-            if (!dupl_) { Sleep(50); continue; }
+            if (!dupl_) {
+                if (now - lostSince > 1.0) { ShowContent(false); healthy_ = false; frame_.Reset(); frameSRV_.Reset(); }
+                if (FAILED(dev_->GetDeviceRemovedReason())) { PostMessageW(notify_, WM_CRT_REBUILD, 0, 0); return; }
+                Sleep(50);
+                continue;
+            }
         }
+        lostSince = 0;
 
         // Yeni kare var mı? (beklemeden sor)
-        bool newFrame = false;
         DXGI_OUTDUPL_FRAME_INFO info = {};
         ComPtr<IDXGIResource> res;
         HRESULT hr = dupl_->AcquireNextFrame(0, &info, &res);
         if (hr == S_OK) {
-            if (info.LastPresentTime.QuadPart != 0) {     // sadece fare hareket ettiyse görüntü değişmemiştir
+            // LastPresentTime 0 = sadece fare oynadı. Elimizde hiç kare yoksa yine de al.
+            if (info.LastPresentTime.QuadPart != 0 || !frame_) {
                 ComPtr<ID3D11Texture2D> src;
-                res.As(&src);
-                D3D11_TEXTURE2D_DESC sd;
-                src->GetDesc(&sd);
-                if (!frame_) {
-                    D3D11_TEXTURE2D_DESC fd = sd;
-                    fd.Usage = D3D11_USAGE_DEFAULT;
-                    fd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-                    fd.CPUAccessFlags = 0;
-                    fd.MiscFlags = 0;
-                    fd.MipLevels = 1; fd.ArraySize = 1;
-                    dev_->CreateTexture2D(&fd, nullptr, &frame_);
-                    dev_->CreateShaderResourceView(frame_.Get(), nullptr, &frameSRV_);
+                if (SUCCEEDED(res.As(&src))) {
+                    D3D11_TEXTURE2D_DESC sd;
+                    src->GetDesc(&sd);
+                    if (frame_) {   // çözünürlük/format değiştiyse dokuyu yeniden oluştur
+                        D3D11_TEXTURE2D_DESC cur;
+                        frame_->GetDesc(&cur);
+                        if (cur.Width != sd.Width || cur.Height != sd.Height || cur.Format != sd.Format) { frame_.Reset(); frameSRV_.Reset(); }
+                    }
+                    if (!frame_) {
+                        D3D11_TEXTURE2D_DESC fd = sd;
+                        fd.Usage = D3D11_USAGE_DEFAULT;
+                        fd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                        fd.CPUAccessFlags = 0;
+                        fd.MiscFlags = 0;
+                        fd.MipLevels = 1; fd.ArraySize = 1;
+                        if (SUCCEEDED(dev_->CreateTexture2D(&fd, nullptr, &frame_)))
+                            dev_->CreateShaderResourceView(frame_.Get(), nullptr, &frameSRV_);
+                    }
+                    if (frame_) { ctx_->CopyResource(frame_.Get(), src.Get()); dirty = true; }
                 }
-                ctx_->CopyResource(frame_.Get(), src.Get());
-                newFrame = true;
             }
             dupl_->ReleaseFrame();
-        } else if (hr == DXGI_ERROR_ACCESS_LOST || hr == DXGI_ERROR_INVALID_CALL) {
+        } else if (hr != DXGI_ERROR_WAIT_TIMEOUT) {
             // Çözünürlük değişimi, UAC, tam ekran oyun geçişi vb.: yakalamayı yeniden kur
             Log(L"yakalama kesildi hr=0x%08X, yeniden kuruluyor", (unsigned)hr);
-            dupl_.Reset();
-            continue;
-        } else if (hr != DXGI_ERROR_WAIT_TIMEOUT) {
             dupl_.Reset();
             continue;
         }
@@ -269,18 +317,35 @@ void Overlay::RenderThread() {
         bool cursorMoved = SoftwareCursorActive() && (cp.x != lastCursor_.x || cp.y != lastCursor_.y || ch != lastCursorHandle_);
         bool paramsChanged = ver != lastParamsVersion_;
         double now = NowSeconds();
-        if (!newFrame && !animated && !cursorMoved && !paramsChanged && now - lastRender_ < 1.0) {
-            Sleep(p.fps30 ? 33 : 8);
+        if (!dirty && !animated && !cursorMoved && !paramsChanged && now - lastRender_ < 1.0) {
+            Sleep(p.fps30 ? 15 : 4);
             continue;
         }
+        // Kare hızını süreyle sınırla: 120/144/240 Hz ekranlarda vsync tek başına GPU'yu boşa yorar
+        double minGap = (p.fps30 ? 1.0 / 30 : 1.0 / 60) - 0.0025;
+        if (now - lastRender_ < minGap) { Sleep(1); continue; }
         lastCursor_ = cp;
         lastCursorHandle_ = ch;
         lastParamsVersion_ = ver;
         lastRender_ = now;
+        dirty = false;
 
-        RenderFrame(newFrame);
-        // Dikey senkronla sun: 60 Hz ekranda 1 = 60 FPS, 2 = 30 FPS
-        swap_->Present(p.fps30 ? 2 : 1, 0);
+        RenderFrame(true);
+        if (streamSwap_) {
+            ComPtr<ID3D11Texture2D> from, to;
+            swap_->GetBuffer(0, IID_PPV_ARGS(&from));
+            streamSwap_->GetBuffer(0, IID_PPV_ARGS(&to));
+            if (from && to) ctx_->CopyResource(to.Get(), from.Get());
+            streamSwap_->Present(0, 0);
+        }
+        HRESULT pr = swap_->Present(1, 0);
+        if (pr == DXGI_ERROR_DEVICE_REMOVED || pr == DXGI_ERROR_DEVICE_RESET) {
+            Log(L"ekran kartı sıfırlandı hr=0x%08X", (unsigned)pr);
+            PostMessageW(notify_, WM_CRT_REBUILD, 0, 0);
+            return;
+        }
+        ShowContent(true);
+        healthy_ = true;
 
         if (++frames, now - fpsStart >= 10) {
             Log(L"fps=%.1f", frames / (now - fpsStart));
@@ -316,6 +381,7 @@ void Overlay::RenderFrame(bool) {
     u.tintR = tint[0]; u.tintG = tint[1]; u.tintB = tint[2];
     u.jitter = (float)p.jitter;
     u.srcW = 1.0f; u.srcH = 1.0f;
+    u.rotation = rotation_;
 
     // Yazılım imleci: içerik koordinatında, bükülmeyle birlikte çizilir
     ID3D11ShaderResourceView* curSRV = emptySRV_.Get();

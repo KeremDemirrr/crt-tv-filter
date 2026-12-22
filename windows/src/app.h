@@ -12,6 +12,13 @@ CRTParams GetParams(uint64_t* version = nullptr);   // çizim thread'leri burada
 void SetParams(const CRTParams& p);                 // değişince kaydeder, sürümü artırır
 double NowSeconds();
 
+// Çizim thread'lerinden ana pencereye gönderilen mesajlar
+#define WM_CRT_PARAMS   (WM_APP + 2)
+#define WM_CRT_REBUILD  (WM_APP + 3)   // ekran kartı sıfırlandı
+#define WM_CRT_FAILED   (WM_APP + 4)   // lParam: new std::wstring (hata metni)
+#define WM_CRT_SHOW     (WM_APP + 5)   // ikinci kez açıldı: ayarları göster
+#define WM_CRT_STREAMOFF (WM_APP + 6)  // yayın penceresi kapatıldı
+
 // --- Yazılım imleci ---
 struct CursorImage {
     uint64_t id = 0;               // görüntü değişince artar

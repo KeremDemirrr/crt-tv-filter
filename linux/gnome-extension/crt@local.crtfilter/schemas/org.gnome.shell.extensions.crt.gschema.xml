@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<schemalist>
-  <schema id="org.gnome.shell.extensions.crt" path="/org/gnome/shell/extensions/crt/">
-    <key name="toggle-crt" type="as">
-      <default><![CDATA[['<Control><Alt><Shift>c']]]></default>
-      <summary>CRT filtresini aç/kapat</summary>
-    </key>
-  </schema>
-</schemalist>

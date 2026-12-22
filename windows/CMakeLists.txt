@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_executable(CRT WIN32
   src/main.cpp src/overlay.cpp src/cursor.cpp src/settings_ui.cpp crt.rc)
 target_compile_definitions(CRT PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(CRT PRIVATE d3d11 dxgi dcomp d3dcompiler comctl32 shell32 wtsapi32 user32 gdi32 ole32)
+target_link_libraries(CRT PRIVATE d3d11 dxgi dcomp d3dcompiler comctl32 shell32 wtsapi32 user32 gdi32 ole32 winmm)
 if(MSVC)
   target_compile_options(CRT PRIVATE /utf-8 /W3 /O2)
   set_target_properties(CRT PROPERTIES LINK_FLAGS "/MANIFEST:NO")

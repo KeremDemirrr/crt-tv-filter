@@ -20,14 +20,17 @@ public:
     ~Overlay();
 
     /// Pencereyi oluşturur (ana thread'de çağrılmalı) ve çizim thread'ini başlatır
-    bool Start(HINSTANCE inst, std::wstring& error);
+    bool Start(HINSTANCE inst, HWND notify, bool stream, std::wstring& error);
     void Stop();
     /// Görev çubuğu vb. başka "her zaman üstte" pencerelerin üstünde kal
     void KeepOnTop();
+    /// Yakalama çalışıyor mu (çalışmıyorsa imleci gizli bırakmamalıyız)
+    bool Healthy() const { return healthy_; }
     HWND Window() const { return hwnd_; }
     RECT Bounds() const { return bounds_; }
 
     static const wchar_t* kClassName;
+    static const wchar_t* kStreamClassName;
 
 private:
     void RenderThread();
@@ -35,6 +38,8 @@ private:
     bool InitSwapChain(std::wstring& error);
     bool InitDuplication();
     bool InitPipeline(std::wstring& error);
+    bool InitStreamWindow(HINSTANCE inst);
+    void ShowContent(bool show);
     bool UpdateCursorTexture();
     void RenderFrame(bool newFrame);
 
@@ -72,11 +77,15 @@ private:
 
     std::thread thread_;
     std::atomic<bool> running_{false};
-    std::atomic<bool> ready_{false};
-    std::wstring threadError_;
     double startTime_ = 0;
     uint64_t lastParamsVersion_ = 0;
     POINT lastCursor_{-1, -1};
     HCURSOR lastCursorHandle_ = nullptr;
     double lastRender_ = 0;
+    HWND notify_ = nullptr;
+    HWND streamWnd_ = nullptr;
+    ComPtr<IDXGISwapChain1> streamSwap_;
+    float rotation_ = 1.0f;
+    bool contentShown_ = false;
+    std::atomic<bool> healthy_{true};
 };

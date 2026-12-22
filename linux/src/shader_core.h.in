@@ -1,3 +1,0 @@
-// CMake tarafından shared/crt_core.glsl'den üretilir - elle düzenleme
-#pragma once
-static const char* kCRTCoreSource = R"CRTGLSL(@CRT_CORE@)CRTGLSL";

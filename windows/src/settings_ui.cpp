@@ -43,13 +43,31 @@ const int kSliderMax = 1000;
 enum {
     ID_SLIDER = 1000, ID_VALUE = 2000, ID_RESET = 3000,
     ID_PRESET = 4000, ID_RESET_ALL, ID_Q_FAST, ID_Q_FULL, ID_FPS30, ID_FPS30_RESET,
-    ID_WARP, ID_WARP_RESET, ID_TINT, ID_TINT_RESET
+    ID_WARP, ID_WARP_RESET, ID_TINT, ID_TINT_RESET, ID_STREAM
 };
 
 HWND g_wnd = nullptr;
 HFONT g_font = nullptr, g_bold = nullptr;
 int g_dpi = 96;
 bool g_syncing = false;
+int g_contentH = 0, g_scrollY = 0;
+
+void ScrollTo(int y) {
+    RECT rc; GetClientRect(g_wnd, &rc);
+    int maxY = g_contentH - rc.bottom;
+    y = y > maxY ? maxY : y;
+    y = y < 0 ? 0 : y;
+    if (y == g_scrollY) return;
+    ScrollWindowEx(g_wnd, 0, g_scrollY - y, nullptr, nullptr, nullptr, nullptr, SW_SCROLLCHILDREN | SW_INVALIDATE | SW_ERASE);
+    g_scrollY = y;
+    SetScrollPos(g_wnd, SB_VERT, y, TRUE);
+}
+
+// Kaydırıcıların üstünde tekerlek ayarı değiştirmesin, pencereyi kaydırsın
+LRESULT CALLBACK NoWheel(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+    if (m == WM_MOUSEWHEEL) return SendMessageW(GetParent(h), m, w, l);
+    return DefSubclassProc(h, m, w, l);
+}
 
 int S(int v) { return MulDiv(v, g_dpi, 96); }
 
@@ -84,6 +102,7 @@ void Sync() {
     CheckRadioButton(g_wnd, ID_Q_FAST, ID_Q_FULL, p.renderScale >= 2 ? ID_Q_FULL : ID_Q_FAST);
     CheckDlgButton(g_wnd, ID_FPS30, p.fps30 ? BST_CHECKED : BST_UNCHECKED);
     EnableWindow(GetDlgItem(g_wnd, ID_FPS30_RESET), p.fps30 != b.fps30);
+    CheckDlgButton(g_wnd, ID_STREAM, p.stream ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(g_wnd, ID_WARP, p.warp ? BST_CHECKED : BST_UNCHECKED);
     EnableWindow(GetDlgItem(g_wnd, ID_WARP_RESET), p.warp != b.warp);
     SendDlgItemMessageW(g_wnd, ID_TINT, CB_SETCURSEL, p.tint, 0);
@@ -117,6 +136,9 @@ void Build() {
     Make(L"BUTTON", L"↺", BS_PUSHBUTTON, W - 30, y, 26, 22, ID_FPS30_RESET);
     y += 30;
 
+    Make(L"BUTTON", L"Yayın penceresi (Discord / OBS'te filtreli görüntü için)", BS_AUTOCHECKBOX | WS_TABSTOP, L, y, 400, 22, ID_STREAM);
+    y += 30;
+
     for (int i = 0; i < kRowCount; i++) {
         const Row& r = kRows[i];
         if (!r.field) {
@@ -134,6 +156,7 @@ void Build() {
         HWND sl = Make(TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, 170, y, 220, 26, ID_SLIDER + i);
         SendMessageW(sl, TBM_SETRANGE, TRUE, MAKELPARAM(0, kSliderMax));
         SendMessageW(sl, TBM_SETPAGESIZE, 0, 50);
+        SetWindowSubclass(sl, NoWheel, 1, 0);
         Make(L"STATIC", L"", SS_RIGHT, 392, y + 4, 44, 20, ID_VALUE + i);
         Make(L"BUTTON", L"↺", BS_PUSHBUTTON, W - 30, y + 1, 26, 22, ID_RESET + i);
         y += 30;
@@ -150,14 +173,44 @@ void Build() {
          SS_LEFT, L, y, 460, 20, -1);
     y += 30;
 
-    RECT rc = { 0, 0, S(W + 10), S(y) };
-    AdjustWindowRectExForDpi(&rc, WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE, 0, g_dpi);
-    SetWindowPos(g_wnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
+    g_contentH = S(y);
+    g_scrollY = 0;
+    MONITORINFO mi = { sizeof(mi) };
+    GetMonitorInfoW(MonitorFromWindow(g_wnd, MONITOR_DEFAULTTONEAREST), &mi);
+    DWORD style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_VSCROLL;
+    RECT rc = { 0, 0, S(W + 10) + GetSystemMetricsForDpi(SM_CXVSCROLL, g_dpi), g_contentH };
+    AdjustWindowRectExForDpi(&rc, style, FALSE, 0, g_dpi);
+    int width = rc.right - rc.left, height = rc.bottom - rc.top;
+    int workH = mi.rcWork.bottom - mi.rcWork.top;
+    if (height > workH) height = workH;
+    int left = mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - width) / 2;
+    int top = mi.rcWork.top + (workH - height) / 2;
+    SetWindowPos(g_wnd, nullptr, left, top, width, height, SWP_NOZORDER);
+    RECT client; GetClientRect(g_wnd, &client);
+    SCROLLINFO si = { sizeof(si), SIF_RANGE | SIF_PAGE | SIF_POS, 0, g_contentH - 1, (UINT)client.bottom, 0, 0 };
+    SetScrollInfo(g_wnd, SB_VERT, &si, TRUE);
     Sync();
 }
 
 LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
+    case WM_MOUSEWHEEL:
+        ScrollTo(g_scrollY - GET_WHEEL_DELTA_WPARAM(w) / 2);
+        return 0;
+    case WM_VSCROLL: {
+        SCROLLINFO si = { sizeof(si), SIF_ALL };
+        GetScrollInfo(h, SB_VERT, &si);
+        int y = g_scrollY;
+        switch (LOWORD(w)) {
+            case SB_LINEUP: y -= 30; break;
+            case SB_LINEDOWN: y += 30; break;
+            case SB_PAGEUP: y -= (int)si.nPage; break;
+            case SB_PAGEDOWN: y += (int)si.nPage; break;
+            case SB_THUMBTRACK: case SB_THUMBPOSITION: y = si.nTrackPos; break;
+        }
+        ScrollTo(y);
+        return 0;
+    }
     case WM_HSCROLL: {
         int id = GetDlgCtrlID((HWND)l);
         int i = id - ID_SLIDER;
@@ -186,13 +239,13 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (sel > 0) {
                 CRTParams cur = GetParams();
                 CRTParams p = PresetParams((Preset)(sel - 1));
-                p.renderScale = cur.renderScale; p.fps30 = cur.fps30;
+                p.renderScale = cur.renderScale; p.fps30 = cur.fps30; p.stream = cur.stream;
                 SetParams(p); Sync();
                 SendDlgItemMessageW(h, ID_PRESET, CB_SETCURSEL, 0, 0);
             }
         } else if (id == ID_RESET_ALL) {
             CRTParams cur = GetParams();
-            CRTParams p = BaseParams(); p.renderScale = cur.renderScale; p.fps30 = cur.fps30;
+            CRTParams p = BaseParams(); p.renderScale = cur.renderScale; p.fps30 = cur.fps30; p.stream = cur.stream;
             SetParams(p); Sync();
         } else if (id == ID_Q_FAST || id == ID_Q_FULL) {
             Change([](CRTParams& p, LPARAM a) { p.renderScale = a ? 2.0 : 1.0; }, id == ID_Q_FULL);
@@ -200,6 +253,8 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             Change([](CRTParams& p, LPARAM a) { p.fps30 = a != 0; }, IsDlgButtonChecked(h, ID_FPS30) == BST_CHECKED);
         } else if (id == ID_FPS30_RESET) {
             Change([](CRTParams& p, LPARAM) { p.fps30 = BaseParams().fps30; }, 0);
+        } else if (id == ID_STREAM) {
+            Change([](CRTParams& p, LPARAM a) { p.stream = a != 0; }, IsDlgButtonChecked(h, ID_STREAM) == BST_CHECKED);
         } else if (id == ID_WARP) {
             Change([](CRTParams& p, LPARAM a) { p.warp = a != 0; }, IsDlgButtonChecked(h, ID_WARP) == BST_CHECKED);
         } else if (id == ID_WARP_RESET) {
@@ -240,7 +295,7 @@ void ShowSettingsWindow(HINSTANCE inst) {
         RegisterClassW(&wc);
         registered = true;
     }
-    g_wnd = CreateWindowExW(0, L"CRTSettingsWindow", L"CRT Ayarları", WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+    g_wnd = CreateWindowExW(0, L"CRTSettingsWindow", L"CRT Ayarları", WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_VSCROLL,
                             CW_USEDEFAULT, CW_USEDEFAULT, 500, 900, nullptr, nullptr, inst, nullptr);
     g_dpi = GetDpiForWindow(g_wnd);
     if (g_font) DeleteObject(g_font);

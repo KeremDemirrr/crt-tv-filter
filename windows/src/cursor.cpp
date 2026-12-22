@@ -41,7 +41,11 @@ void SetSystemCursorsHidden(bool hide) {
     std::lock_guard<std::mutex> lock(g_curMutex);
     if (hide == g_hidden) return;
     if (hide) {
-        // Önce orijinallerin kopyasını al
+        // Önce orijinallerin kopyasını al (her seferinde taze: kullanıcı imleç temasını değiştirmiş olabilir)
+        RestoreSystemCursors();
+        for (auto& kv : g_originals) DestroyCursor(kv.second);
+        g_originals.clear();
+        g_image = nullptr; g_imageFor = nullptr;
         for (int id : kSystemCursors) {
             HCURSOR shared = LoadCursorW(nullptr, MAKEINTRESOURCEW(id));
             if (shared && !g_originals.count(shared)) {
@@ -115,14 +119,23 @@ static std::shared_ptr<CursorImage> Extract(HCURSOR cur) {
         GetDIBits(dc, ii.hbmMask, 0, h * 2, m.data(), &bi, DIB_RGB_COLORS);
         img->width = w; img->height = h;
         img->bgra.resize(w * h);
+        std::vector<char> inverted(w * h, 0);
         for (int i = 0; i < w * h; i++) {
             bool andBit = (m[i] & 0xFFFFFF) != 0;
             bool xorBit = (m[i + w * h] & 0xFFFFFF) != 0;
-            if (andBit && !xorBit)      img->bgra[i] = 0;                 // şeffaf
-            else if (!andBit && !xorBit) img->bgra[i] = 0xFF000000;       // siyah
-            else if (!andBit && xorBit)  img->bgra[i] = 0xFFFFFFFF;       // beyaz
-            else                         img->bgra[i] = 0xFF000000;       // ters çevir → siyah ile yaklaşık
+            if (andBit && !xorBit)       img->bgra[i] = 0;                 // şeffaf
+            else if (!andBit && !xorBit) img->bgra[i] = 0xFF000000;        // siyah
+            else if (!andBit && xorBit)  img->bgra[i] = 0xFFFFFFFF;        // beyaz
+            else { img->bgra[i] = 0xFFFFFFFF; inverted[i] = 1; }           // "ters çevir" (I-beam)
         }
+        // Ters çevirmeyi taklit edemiyoruz: beyaz çiz, siyah dış çizgi ekle (her zeminde görünsün)
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                if (img->bgra[y * w + x] != 0) continue;
+                bool edge = (x > 0 && inverted[y * w + x - 1]) || (x + 1 < w && inverted[y * w + x + 1]) ||
+                            (y > 0 && inverted[(y - 1) * w + x]) || (y + 1 < h && inverted[(y + 1) * w + x]);
+                if (edge) img->bgra[y * w + x] = 0xFF000000;
+            }
     }
     ReleaseDC(nullptr, dc);
     if (ii.hbmColor) DeleteObject(ii.hbmColor);
